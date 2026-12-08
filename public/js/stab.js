@@ -21,34 +21,35 @@
 
 $(document).ready(function() {
     const ajax_url = CFG_GLPI.root_doc+"/plugins/stab/ajax/status.php";
+    const valid_forms = [/^new-\S+Followup-block$/, /^new-\S+Task-block$/];
+    const add_button_selector = '.card-footer button[name="add"]';
+    const observed_placeholders = new WeakSet();
 
-    $(document).on('click', '.timeline-buttons .main-actions .answer-action', (e) => {
-        const target_form = $($(e.target).closest('button,a').data('bs-target'));
-        const valid_forms = [/^new-\S+Followup-block$/,/^new-\S+Task-block$/];
-        if (!valid_forms.some((regex) => regex.test(target_form.attr('id')))) {
+    $(document).on('show.bs.collapse', '#new-itilobject-form > .collapse', function(e) {
+        if (e.target !== this || !valid_forms.some((regex) => regex.test(this.id))) {
             return;
         }
-        // Check if GLPI is going to load the form data from the server
-        const must_await_form = target_form.find('[data-answer-loaded]').length > 0;
-        const max_wait_time = 5000;
-        const check_polling_interval = 100;
-        if (must_await_form) {
-            // Not using a mutation observer here because there is a chance that the form can be loaded between the time this listener is called and the time the code reaches this point.
-            let waited_time = 0;
-            const interval_id = setInterval(() => {
-                waited_time += check_polling_interval;
-                const form_loaded = target_form.find('[data-answer-loaded]').attr('data-answer-loaded') === 'true';
-                if (form_loaded || waited_time >= max_wait_time) {
-                    clearInterval(interval_id);
-                    // wait another short time to ensure that the form is fully loaded before injecting the button
-                    setTimeout(() => {
-                        injectSTABButton(target_form);
-                    }, 50);
-                }
-            }, check_polling_interval);
-        } else {
+
+        const target_form = $(this);
+        if (target_form.find(add_button_selector).length) {
             injectSTABButton(target_form);
+            return;
         }
+
+        const placeholder = target_form.find('[data-answer-loaded]')[0];
+        if (!placeholder || observed_placeholders.has(placeholder)) {
+            return;
+        }
+
+        // GLPI sets data-answer-loaded when the request starts. Wait for the form markup.
+        const observer = new MutationObserver(() => {
+            if (target_form.find(add_button_selector).length) {
+                observer.disconnect();
+                injectSTABButton(target_form);
+            }
+        });
+        observer.observe(placeholder, { childList: true });
+        observed_placeholders.add(placeholder);
     });
 
     function injectSTABButton(target_form) {
@@ -59,7 +60,7 @@ $(document).ready(function() {
         const already_injected = target_form.find('.card-footer button.split-action').length > 0;
         if (!already_injected) {
             // Remove default button
-            target_form.find('.card-footer button[name="add"]').remove();
+            target_form.find(add_button_selector).remove();
 
             // Add split button
             target_form.find('.card-footer').prepend(`
